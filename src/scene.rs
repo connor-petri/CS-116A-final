@@ -27,7 +27,7 @@ impl Scene {
         let mut closest_t: f32 = t_max;
 
         for obj in &self.objects {
-            if let Some(h) = obj.hit(ray, t_min, t_max) {
+            if let Some(h) = obj.hit(ray, t_min, closest_t) {
                 closest_t = h.t;
                 closest = Some(h);
             }

@@ -4,7 +4,6 @@
 use glam::Vec3;
 use crate::ray::Ray;
 use crate::scene::Scene;
-use crate::shape::Hit;
 use image::{ImageBuffer, Rgba};
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -129,25 +128,25 @@ impl Camera {
         Ray::new(self.position, (point - self.position).normalize())
     }
 
-    pub fn shade(&self, hit: &Hit) -> RGBA {
-        let c = (hit.normal + Vec3::ONE) * 0.5;
-        RGBA::new(c.x, c.y, c.z, 1.0)
-    }
+    // pub fn shade(&self, hit: &Hit) -> RGBA {
+    //     let c = (hit.normal + Vec3::ONE) * 0.5;
+    //     RGBA::new(c.x, c.y, c.z, 1.0)
+    // }
 
     pub fn render(&mut self, scene: &Scene) {
         for y in 0..self.view_plane.height_px {
             for x in 0..self.view_plane.width_px {
                 let ray = self.ray_for_pixel(x, y);
                 let color = match scene.hit(&ray, 0.001, f32::MAX) {
-                    Some(hit) => self.shade(&hit),
-                    None => RGBA::new(0.5, 0.5, 0.5, 1.0),
+                    Some(hit) => hit.color,
+                    None => RGBA::new(0.53, 0.80, 0.92, 1.0),
                 };
                 self.view_plane.set_pixel(x, y, color);
             }
         }
     }
 
-    pub fn save_png(&self, path: &str) {
-        self.view_plane.save_png(path);
+    pub fn save_png(&self, path: &str) -> image::ImageResult<()> {
+        self.view_plane.save_png(path)
     }
 }

@@ -9,10 +9,12 @@ pub struct Hit {
     pub t:      f32,
     pub point:  Vec3,
     pub normal: Vec3,
+    pub color:  RGBA,
 }
 
 pub trait Shape {
     fn hit(&self, ray: &Ray, t_min: f32, t_max: f32) -> Option<Hit>;
+    fn color(&self) -> RGBA;
 }
 
 
@@ -20,11 +22,34 @@ pub trait Shape {
 pub struct Plane {
     pub point:  Vec3,
     pub normal: Vec3,
+    pub color:  RGBA,
+    pub checker: Option<(RGBA, f32)>,
+    pub u:      Vec3,
+    pub v:      Vec3,
 }
 
 impl Plane {
-    pub fn new(&self, point: Vec3, normal: Vec3) -> Self {
-        Self { point, normal }
+    pub fn new(point: Vec3, normal: Vec3, color: RGBA) -> Self {
+        let normal = normal.normalize();
+        let u = normal.any_orthonormal_vector();
+        let v = normal.cross(u);
+        Self { point, normal, color, checker: None, u, v }
+    }
+
+    pub fn checkered(mut self, other: RGBA, size: f32) -> Self {
+        self.checker = Some((other, size));
+        self
+    }
+
+    // Generates checkerboard pattern
+    fn color_at(&self, p: Vec3) -> RGBA {
+        let Some((other, size)) = self.checker else {
+            return self.color;
+        };
+        let d = p - self.point;
+        let i = (d.dot(self.u) / size).floor() as i64;
+        let j = (d.dot(self.v) / size).floor() as i64;
+        if (i + j).rem_euclid(2) == 0 { self.color } else { other }
     }
 }
 
@@ -41,7 +66,12 @@ impl Shape for Plane {
             return None;
         }
 
-        Some(Hit { t, point: ray.point(t), normal: self.normal })
+        let p = ray.point(t);
+        Some(Hit { t, point: p, normal: self.normal, color: self.color_at(p) })
+    }
+
+    fn color(&self) -> RGBA {
+        self.color
     }
 }
 
@@ -76,12 +106,16 @@ impl Shape for Sphere {
         let mut t = (-b - sqrt_disc) / (2.0*a);
         if t < t_min || t > t_max {
             t = (-b + sqrt_disc) / (2.0*a);
-            if t < t_min || t < t_max {
+            if t < t_min || t > t_max {
                 return None;
             }
         }
         let p = ray.point(t);
-        Some(Hit { t, point: p, normal: (p - self.center) / self.radius })
+        Some(Hit { t, point: p, normal: (p - self.center) / self.radius, color: self.color })
+    }
+
+    fn color(&self) -> RGBA {
+        self.color
     }
 }
 
@@ -92,12 +126,13 @@ pub struct Triangle {
     pub b:      Vec3,
     pub c:      Vec3,
     pub normal: Vec3,
+    pub color:  RGBA,
 }
 
 impl Triangle {
-    pub fn new(&self, a: Vec3, b: Vec3, c: Vec3) -> Self {
-        let normal = (a - b).cross(a - c);
-        Self { a, b, c, normal }
+    pub fn new(a: Vec3, b: Vec3, c: Vec3, color: RGBA) -> Self {
+        let normal = (b - a).cross(c - a).normalize();
+        Self { a, b, c, normal, color }
     }
 }
 
@@ -123,11 +158,15 @@ impl Shape for Triangle {
         }
 
         let beta = det(ao, ac, ray.direction()) / det_a;
-        if beta < 0.0 || beta > 1.0 {
-            return None
+        if beta < 0.0 || beta > 1.0 - gamma {
+            return None;
         }
         
-        Some(Hit { t, point: ray.point(t), normal: self.normal })
+        Some(Hit { t, point: ray.point(t), normal: self.normal, color: self.color })
+    }
+
+    fn color(&self) -> RGBA {
+        self.color
     }
 }
 
