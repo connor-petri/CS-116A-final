@@ -4,7 +4,7 @@
 
 use std::any::Any;
 use glam::{Quat, Vec2, Vec3};
-use crate::{ray::Ray, material::Material, transform::Transform, texture::sphere_uv};
+use crate::{ray::Ray, material::Material, transform::Transform, texture::sphere_uv, atmosphere::Atmosphere};
 
 pub struct Hit<'a> {
     pub t:          f32,
@@ -20,12 +20,6 @@ impl<'a> Hit<'a> {
     }
 }
 
-/// Anything a ray can hit.
-///
-/// Every shape is modelled once in its own local coordinates and owns a
-/// `Transform` that places it in the world. Implementors write `hit_local`
-/// against local coordinates; the provided `hit` moves the ray into local
-/// space, runs `hit_local`, and carries the result back out to world space.
 pub trait Shape {
     fn transform(&self) -> &Transform;
     fn transform_mut(&mut self) -> &mut Transform;
@@ -34,18 +28,12 @@ pub trait Shape {
     fn hit_local(&self, ray: &Ray, t_min: f32, t_max: f32) -> Option<Hit<'_>>;
 
     fn material(&self) -> &Material;
+    fn atmosphere(&self) -> Option<(&Atmosphere, Vec3, f32)> { None }
 
     /// Allows downcasting a `dyn Shape` back to its concrete type.
     fn as_any(&self) -> &dyn Any;
     fn as_any_mut(&mut self) -> &mut dyn Any;
 
-    /// Ray / shape test in world coordinates.
-    ///
-    /// The ray direction is not re-normalized when moved into local space,
-    /// so `t` is the same number in both spaces and can be compared across
-    /// objects directly. The world hit point is therefore just `ray.point(t)`.
-    /// Normals go through the inverse transpose so they stay perpendicular
-    /// under non-uniform scale.
     fn hit(&self, ray: &Ray, t_min: f32, t_max: f32) -> Option<Hit<'_>> {
         let xf = self.transform();
         let local_ray = ray.transform(xf.inverse());
@@ -117,11 +105,12 @@ pub struct Sphere {
     pub transform:  Transform,
     pub radius:     f32,
     pub material:   Material,
+    pub atmosphere: Option<Atmosphere>,
 }
 
 impl Sphere {
-    pub fn new(center: Vec3, radius: f32, material: Material) -> Self {
-        Self { transform: Transform::from_position(center), radius, material }
+    pub fn new(center: Vec3, radius: f32, material: Material, atmosphere: Option<Atmosphere>) -> Self {
+        Self { transform: Transform::from_position(center), radius, material, atmosphere }
     }
 
     /// World-space center, for convenience.
@@ -138,21 +127,21 @@ impl Shape for Sphere {
         let o = ray.origin();
         let d = ray.direction();
 
+        // Solve quadratic equation for intersection with sphere centered at origin.
         let a = d.dot(d);
-        let b = 2.0 * d.dot(o);
-        let c = o.dot(o) - self.radius * self.radius;
-
-        let disc = b*b - 4.0*a*c;
+        let t_c = -o.dot(d) / a;
+        let perp = o + d * t_c;
+        let disc = self.radius * self.radius - perp.dot(perp);
         if disc < 0.0 {
             return None;
         }
 
-        let sqrt_disc = disc.sqrt();
+        let half = (disc / a).sqrt();
 
         // Try near root first
-        let mut t = (-b - sqrt_disc) / (2.0*a);
+        let mut t = t_c - half;
         if t < t_min || t > t_max {
-            t = (-b + sqrt_disc) / (2.0*a);
+            t = t_c + half;
             if t < t_min || t > t_max {
                 return None;
             }
@@ -164,6 +153,12 @@ impl Shape for Sphere {
 
     fn material(&self) -> &Material {
         &self.material
+    }
+
+    fn atmosphere(&self) -> Option<(&Atmosphere, Vec3, f32)> {
+        // Uniform scale only: an ellipsoid has no spherical shell to march.
+        self.atmosphere.as_ref()
+            .map(|a| (a, self.center(), self.radius * self.transform.scale().x))
     }
 
     fn as_any(&self) -> &dyn Any {
@@ -187,7 +182,7 @@ mod tests {
 
     #[test]
     fn sphere_hit_in_world_space() {
-        let s = Sphere::new(Vec3::new(0.0, 0.0, 10.0), 2.0, mat());
+        let s = Sphere::new(Vec3::new(0.0, 0.0, 10.0), 2.0, mat(), None);
         let r = Ray::new(Vec3::ZERO, Vec3::Z);
         let h = s.hit(&r, 0.0, f32::INFINITY).unwrap();
         assert!((h.t - 8.0).abs() < 1e-5);
@@ -197,7 +192,7 @@ mod tests {
 
     #[test]
     fn sphere_moves_with_its_transform() {
-        let mut s = Sphere::new(Vec3::ZERO, 1.0, mat());
+        let mut s = Sphere::new(Vec3::ZERO, 1.0, mat(), None);
         s.transform.translate(Vec3::new(0.0, 5.0, 0.0));
         let r = Ray::new(Vec3::new(0.0, 5.0, -10.0), Vec3::Z);
         assert!(s.hit(&r, 0.0, f32::INFINITY).is_some());
@@ -208,7 +203,7 @@ mod tests {
     #[test]
     fn scaled_sphere_is_an_ellipsoid_with_correct_normal() {
         // Unit sphere stretched 3x along x. A ray along -x should hit at x = 3.
-        let mut s = Sphere::new(Vec3::ZERO, 1.0, mat());
+        let mut s = Sphere::new(Vec3::ZERO, 1.0, mat(), None);
         s.transform.set_scale(Vec3::new(3.0, 1.0, 1.0));
         let r = Ray::new(Vec3::new(10.0, 0.0, 0.0), -Vec3::X);
         let h = s.hit(&r, 0.0, f32::INFINITY).unwrap();
@@ -258,8 +253,8 @@ mod tests {
     fn t_is_comparable_across_differently_scaled_objects() {
         // Two unit spheres, one scaled 5x. Nearest-hit logic in Scene
         // relies on t meaning world distance for both.
-        let near = Sphere::new(Vec3::new(0.0, 0.0, 4.0), 1.0, mat());
-        let mut far = Sphere::new(Vec3::new(0.0, 0.0, 20.0), 1.0, mat());
+        let near = Sphere::new(Vec3::new(0.0, 0.0, 4.0), 1.0, mat(), None);
+        let mut far = Sphere::new(Vec3::new(0.0, 0.0, 20.0), 1.0, mat(), None);
         far.transform.set_scale(Vec3::splat(5.0));
         let r = Ray::new(Vec3::ZERO, Vec3::Z);
         let hn = near.hit(&r, 0.0, f32::INFINITY).unwrap();

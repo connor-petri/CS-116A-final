@@ -13,11 +13,14 @@ pub struct Scene {
     pub lights: Vec<Light>,
     pub ambient: RGBA,
     pub background: Texture,
+    /// Exposure E for the tone map `1 - exp(-E * L)`. `None` writes raw
+    /// values, which is what the non-atmospheric scenes expect.
+    pub exposure: Option<f32>,
 }
 
 impl Scene {
     pub fn new(ambient: RGBA, background: Texture) -> Self {
-        Self { objects: Vec::new(), lights: Vec::new(), ambient, background }
+        Self { objects: Vec::new(), lights: Vec::new(), ambient, background, exposure: None }
     }
 
     pub fn add(&mut self, shape: impl Shape + Sync + 'static) {

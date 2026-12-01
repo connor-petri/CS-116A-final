@@ -210,21 +210,39 @@ impl Camera {
     }
 
     fn trace(&self, ray: Ray, scene: &Scene, depth: u32) -> RGBA {
-        let Some(hit) = scene.hit(&ray, 0.001, f32::MAX) else {
-            return scene.background.sample(sphere_uv(ray.direction()));
+        let hit = scene.hit(&ray, 0.001, f32::MAX);
+
+        // Radiance arriving from the far end of the ray, and how far away it is.
+        let (mut color, t_hit) = match &hit {
+            None => (scene.background.sample(sphere_uv(ray.direction())), f32::INFINITY),
+            Some(h) => (self.shade(ray, h, scene), h.t),
         };
-        
-        let mut color = self.shade(ray, &hit, scene);
 
-        let k_m = hit.material.k_m;
+        if let Some(h) = &hit {
+            let k_m = h.material.k_m;
+            if depth > 0 && (k_m.r > 0.0 || k_m.g > 0.0 || k_m.b > 0.0) {
+                let origin = h.point + h.normal * 1e-3;
+                let reflected = Ray::new(origin, ray.direction().reflect(h.normal));
+                color = color + k_m * self.trace(reflected, scene, depth - 1);
+            }
+        }
 
-        if depth > 0 && (k_m.r > 0.0 || k_m.g > 0.0 || k_m.b > 0.0) {
-            let origin = hit.point + hit.normal * 1e-3;
-            let reflected = Ray::new(origin, ray.direction().reflect(hit.normal));
-            color = color + k_m * self.trace(reflected, scene, depth - 1);
+        // Any atmosphere the ray passed through attenuates what it saw and
+        // adds its own glow: L = T * L_surface + L_in.
+        for obj in &scene.objects {
+            if let Some((atmo, center, r_planet)) = obj.atmosphere() {
+                let (l_in, t) = atmo.march(&ray, t_hit, center, r_planet, &scene.lights);
+                color = color * RGBA::new(t.x, t.y, t.z, 1.0)
+                      + RGBA::new(l_in.x, l_in.y, l_in.z, 1.0);
+            }
         }
 
         color
+    }
+
+    fn tonemap(c: RGBA, exposure: f32) -> RGBA {
+        let f = |x: f32| 1.0 - (-exposure * x).exp();
+        RGBA::new(f(c.r), f(c.g), f(c.b), 1.0)
     }
 
     pub fn render(&mut self, scene: &Scene) {
@@ -236,7 +254,11 @@ impl Camera {
         .for_each(|(y, row)| {
             for (x, px) in row.iter_mut().enumerate() {
                 let ray = self.ray_for_pixel( x as u32, y as u32);
-                *px = self.trace(ray, scene, MAX_DEPTH);
+                let mut color = self.trace(ray, scene, MAX_DEPTH);
+                if let Some(e) = scene.exposure {
+                    color = Self::tonemap(color, e);
+                }
+                *px = color;
             }
         });
 

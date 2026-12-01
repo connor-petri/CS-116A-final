@@ -7,12 +7,14 @@ mod material;
 mod mesh;
 mod transform;
 mod texture;
+mod atmosphere;
 
 use glam::{Quat, Vec3};
 use camera::{Camera, RGBA};
 use scene::Scene;
 use shape::{Sphere, Plane};
 
+use crate::atmosphere::Atmosphere;
 use crate::material::Material;
 use crate::light::Light;
 use crate::mesh::Mesh;
@@ -111,25 +113,32 @@ fn car_scene() -> Scene {
 }
 
 fn earth_scene() -> Scene {
+    // The scene is in kilometres so the atmosphere constants apply directly.
+    // It was composed at Earth radius 20; every position below is the original
+    // framing scaled by this factor, which keeps all four camera angles.
+    const SCALE: f32 = 6371.0 / 20.0;
+
     let background = Texture::image("assets/stars_milky_way_4k.png");
     // Space is dark: only a faint ambient so the night side is not pure black.
     let mut scene = Scene::new(RGBA::new(0.03, 0.03, 0.04, 1.0), background);
+    scene.exposure = Some(1.0);
 
     // The sun: one white point light, far enough away that its rays are nearly parallel.
-    let sun = Light::new(Vec3::new(1000.0, 300.0, 1500.0), RGBA::new(1.0, 1.0, 1.0, 1.0));
+    let sun_pos = Vec3::new(1000.0, 300.0, 1500.0) * SCALE;
+    let sun = Light::new(sun_pos, RGBA::new(1.0, 1.0, 1.0, 1.0));
     scene.add_light(sun);
 
     // Earth at the origin. The map's center (0 longitude) faces local +X.
-    let mut earth = Sphere::new(Vec3::ZERO, 20.0,
-                                Material::matte(Texture::image("assets/earth_daymap_4k.png")));
+    let mut earth = Sphere::new(Vec3::ZERO, 6371.0,
+                                Material::matte(Texture::image("assets/earth_daymap_4k.png")), Some(Atmosphere::earth_like()));
     // Axial tilt, then a spin so Europe and Africa face the camera.
     earth.transform.rotate_axis_angle(Vec3::Z, 23.4f32.to_radians());
     earth.transform.rotate_axis_angle(Vec3::Y, -0.3);
     scene.add(earth);
 
 
-    let moon_pos = Vec3::new(-40.0, 42.0, -47.0);
-    let mut moon = Sphere::new(moon_pos, 5.4, Material::matte(Texture::image("assets/moon_4k.png")));
+    let moon_pos = Vec3::new(-40.0, 42.0, -47.0) * SCALE;
+    let mut moon = Sphere::new(moon_pos, 5.4 * SCALE, Material::matte(Texture::image("assets/moon_4k.png")), None);
 
     moon.transform.set_rotation(Quat::from_rotation_arc(Vec3::X, (-moon_pos).normalize()));
     scene.add(moon);
@@ -138,7 +147,7 @@ fn earth_scene() -> Scene {
     let mut orbit = Camera::new(1920,
                                 1080,
                                 35.0,
-                                Vec3::new(75.0, 18.0, -25.0),
+                                Vec3::new(75.0, 18.0, -25.0) * SCALE,
                                 Vec3::ZERO,
                                 Vec3::Y);
 
@@ -146,7 +155,7 @@ fn earth_scene() -> Scene {
     let mut polar = Camera::new(1920,
                                 1080,
                                 35.0,
-                                Vec3::new(5.0, 90.0, 5.0),
+                                Vec3::new(5.0, 90.0, 5.0) * SCALE,
                                 Vec3::ZERO,
                                 Vec3::X);
 
@@ -154,7 +163,7 @@ fn earth_scene() -> Scene {
     let mut crescent = Camera::new(1920,
                                    1080,
                                    35.0,
-                                   Vec3::new(-70.0, 15.0, -25.0),
+                                   Vec3::new(-70.0, 15.0, -25.0) * SCALE,
                                    Vec3::ZERO,
                                    Vec3::Y);
 
@@ -162,9 +171,41 @@ fn earth_scene() -> Scene {
     let mut low_orbit = Camera::new(1920,
                                     1080,
                                     70.0,
-                                    Vec3::new(30.0, 12.0, -8.0),
-                                    Vec3::new(0.0, 16.0, -14.0),
+                                    Vec3::new(30.0, 12.0, -8.0) * SCALE,
+                                    Vec3::new(0.0, 16.0, -14.0) * SCALE,
                                     Vec3::Y);
+
+    // Time-of-day cameras from just above the surface. The observer stands on
+    // the great circle that runs from the sunrise point on the terminator
+    // through the point directly under the sun, so the hour angle is the sun's
+    // elevation: 0 at sunrise, 90 at noon, 180 at sunset. Each camera sits
+    // 10 km up with local vertical as its up, looks toward the sun's azimuth
+    // along the horizon, and tilts upward by `tilt_deg`.
+    let sun_dir = sun_pos.normalize();
+    let sunrise_point = sun_dir.cross(Vec3::Y).normalize();
+    let day_camera = |hour_angle_deg: f32, tilt_deg: f32| -> Camera {
+        let (sin_h, cos_h) = hour_angle_deg.to_radians().sin_cos();
+        let up = sunrise_point * cos_h + sun_dir * sin_h;
+        let eye = up * (6371.0 + 10.0);
+
+        // Horizontal direction toward the sun. At noon the sun is overhead and
+        // has no azimuth, so keep looking along the direction of travel.
+        let mut toward_sun = sun_dir - up * sun_dir.dot(up);
+        if toward_sun.length_squared() < 1e-6 {
+            toward_sun = sun_dir * cos_h - sunrise_point * sin_h;
+        }
+        let toward_sun = toward_sun.normalize();
+
+        let (sin_t, cos_t) = tilt_deg.to_radians().sin_cos();
+        let look = toward_sun * cos_t + up * sin_t;
+        Camera::new(1920, 1080, 60.0, eye, eye + look * 1000.0, up)
+    };
+
+    let mut sunrise   = day_camera(0.0, 0.0);     // sun on the horizon
+    let mut morning   = day_camera(45.0, 20.0);   // 9am: sun 45 deg up, in frame
+    let mut noon      = day_camera(90.0, 45.0);   // sun overhead, just out of frame
+    let mut afternoon = day_camera(135.0, 20.0);  // 3pm: mirror of 9am
+    let mut sunset    = day_camera(180.0, 0.0);   // sun back on the horizon
 
     orbit.render(&scene);
     orbit.save_png("./img/earth-1.png");
@@ -177,6 +218,21 @@ fn earth_scene() -> Scene {
 
     low_orbit.render(&scene);
     low_orbit.save_png("./img/earth-4.png");
+
+    sunrise.render(&scene);
+    sunrise.save_png("./img/sunrise.png");
+
+    morning.render(&scene);
+    morning.save_png("./img/9am.png");
+
+    noon.render(&scene);
+    noon.save_png("./img/noon.png");
+
+    afternoon.render(&scene);
+    afternoon.save_png("./img/3pm.png");
+
+    sunset.render(&scene);
+    sunset.save_png("./img/sunset.png");
 
     scene
 }
