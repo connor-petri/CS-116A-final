@@ -125,6 +125,15 @@ pub struct Camera {
 
 const MAX_DEPTH: u32 = 3;
 
+/// How far to push a secondary ray off the surface it starts from, so it does
+/// not re-hit that surface through rounding. f32 keeps about 7 digits, so the
+/// error in a hit point grows with its distance from the origin; a fixed
+/// offset that works at 50 units causes acne at a planetary 6000 km. Scales
+/// with the point's magnitude and never drops below the small-scene value.
+fn surface_bias(p: Vec3) -> f32 {
+    (p.abs().max_element() * 1e-5).max(1e-3)
+}
+
 impl Camera {
     pub fn new(width_px: u32, height_px: u32, fov_deg: f32, position: Vec3, target: Vec3, up: Vec3) -> Self {
         let w: Vec3 = (position - target).normalize();
@@ -187,7 +196,7 @@ impl Camera {
         for light in &scene.lights {
             let to_light = light.position - hit.point;
             let l = to_light.normalize();
-            let shadow_ray = Ray::new(hit.point + n * 1e-3, l);
+            let shadow_ray = Ray::new(hit.point + n * surface_bias(hit.point), l);
 
             if scene.hit(&shadow_ray, 0.001, to_light.length()).is_some() {
                 continue;
@@ -221,7 +230,7 @@ impl Camera {
         if let Some(h) = &hit {
             let k_m = h.material.k_m;
             if depth > 0 && (k_m.r > 0.0 || k_m.g > 0.0 || k_m.b > 0.0) {
-                let origin = h.point + h.normal * 1e-3;
+                let origin = h.point + h.normal * surface_bias(h.point);
                 let reflected = Ray::new(origin, ray.direction().reflect(h.normal));
                 color = color + k_m * self.trace(reflected, scene, depth - 1);
             }
