@@ -124,9 +124,20 @@ fn earth_scene() -> Scene {
     scene.exposure = Some(1.0);
 
     // The sun: one white point light, far enough away that its rays are nearly parallel.
-    let sun_pos = Vec3::new(1000.0, 300.0, 1500.0) * SCALE;
-    let sun = Light::new(sun_pos, RGBA::new(1.0, 1.0, 1.0, 1.0));
-    scene.add_light(sun);
+    const SUN_DISTANCE: f32 = 149_600_000.0;
+    const SUN_RADIUS:   f32 = 696_000.0;
+    let sun_pos = Vec3::new(1000.0, 300.0, 1500.0).normalize() * SUN_DISTANCE;
+
+    // Illumination: still a point light at the sun's centre.
+    scene.add_light(Light::new(sun_pos, RGBA::new(1.0, 1.0, 1.0, 1.0)));
+
+    // Visible disc: emits its texture, reflects nothing.
+    scene.add(Sphere::new(
+        sun_pos,
+        SUN_RADIUS,
+        Material::matte(RGBA::new(0.0, 0.0, 0.0, 1.0))
+            .with_emission(Texture::image("assets/sun.png"), 50.0),
+        None));
 
     // Earth at the origin. The map's center (0 longitude) faces local +X.
     let mut earth = Sphere::new(Vec3::ZERO, 6371.0,
@@ -175,12 +186,6 @@ fn earth_scene() -> Scene {
                                     Vec3::new(0.0, 16.0, -14.0) * SCALE,
                                     Vec3::Y);
 
-    // Time-of-day cameras from just above the surface. The observer stands on
-    // the great circle that runs from the sunrise point on the terminator
-    // through the point directly under the sun, so the hour angle is the sun's
-    // elevation: 0 at sunrise, 90 at noon, 180 at sunset. Each camera sits
-    // 10 km up with local vertical as its up, looks toward the sun's azimuth
-    // along the horizon, and tilts upward by `tilt_deg`.
     let sun_dir = sun_pos.normalize();
     let sunrise_point = sun_dir.cross(Vec3::Y).normalize();
     let day_camera = |hour_angle_deg: f32, tilt_deg: f32| -> Camera {
@@ -206,6 +211,26 @@ fn earth_scene() -> Scene {
     let mut noon      = day_camera(90.0, 45.0);   // sun overhead, just out of frame
     let mut afternoon = day_camera(135.0, 20.0);  // 3pm: mirror of 9am
     let mut sunset    = day_camera(180.0, 0.0);   // sun back on the horizon
+
+    // The sun from a 400 km orbit, 15 degrees past the terminator on the night
+    // side: from there it sits about 5 degrees above the Earth's limb. A
+    // narrow lens aimed straight at it makes the disc about 30 px across.
+    let mut sun_cam = {
+        let (sin_h, cos_h) = (-15.0f32).to_radians().sin_cos();
+        let up = sunrise_point * cos_h + sun_dir * sin_h;
+        let eye = up * (6371.0 + 400.0);
+        Camera::new(1920, 1080, 20.0, eye, sun_pos, up)
+    };
+
+    // Close-up from an orbit around the sun itself, 4.7 solar radii from its
+    // centre on the Earth-facing side, so the disc fills about 70% of the
+    // frame height.
+    let mut sun_orbit = Camera::new(1920,
+                                    1080,
+                                    35.0,
+                                    sun_pos - sun_dir * (4.7 * SUN_RADIUS),
+                                    sun_pos,
+                                    Vec3::Y);
 
     orbit.render(&scene);
     orbit.save_png("./img/earth-1.png");
@@ -233,6 +258,17 @@ fn earth_scene() -> Scene {
 
     sunset.render(&scene);
     sunset.save_png("./img/sunset.png");
+
+    sun_cam.render(&scene);
+    sun_cam.save_png("./img/sun.png");
+
+    // At the scene exposure the sun's surface clips to white. Stop this one
+    // camera down so the emission texture is visible, then restore.
+    let scene_exposure = scene.exposure;
+    scene.exposure = Some(0.04);
+    sun_orbit.render(&scene);
+    sun_orbit.save_png("./img/sun-orbit.png");
+    scene.exposure = scene_exposure;
 
     scene
 }

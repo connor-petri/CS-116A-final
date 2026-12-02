@@ -171,12 +171,12 @@ impl Camera {
         let s = (x as f32 + 0.5) / vp.width_px as f32;
         let t = 1.0 - (y as f32 + 0.5) / vp.height_px as f32;
 
-        let center = self.position - self.w;
-        let lower_left = center - self.u * (plane_w / 2.0) - self.v * (plane_h / 2.0);
-
-        // Worldspace position of ray target
-        let point = lower_left + self.u * (s * plane_w) + self.v * (t * plane_h);
-        Ray::new(self.position, (point - self.position).normalize())
+        // Direction to the pixel on a view plane one unit in front of the eye.
+        // Built from the camera basis alone: adding the eye position first and
+        // subtracting it again loses the offsets when the camera is far from
+        // the origin (f32 spacing is 16 km at the sun's distance).
+        let dir = self.u * ((s - 0.5) * plane_w) + self.v * ((t - 0.5) * plane_h) - self.w;
+        Ray::new(self.position, dir.normalize())
     }
 
     // pub fn shade(&self, hit: &Hit) -> RGBA {
@@ -191,14 +191,17 @@ impl Camera {
         // Texture map at the hit point using the UV coordinates
         let k_d = mat.k_d.sample(hit.uv);
 
-        let mut color = k_d * scene.ambient;
+        let mut color = mat.k_e.sample(hit.uv) * mat.emission_strength + k_d * scene.ambient;
 
         for light in &scene.lights {
             let to_light = light.position - hit.point;
             let l = to_light.normalize();
             let shadow_ray = Ray::new(hit.point + n * surface_bias(hit.point), l);
 
-            if scene.hit(&shadow_ray, 0.001, to_light.length()).is_some() {
+            let blocked = scene.hit(&shadow_ray, 0.001, to_light.length())
+                .is_some_and(|h| !h.material.is_emissive());
+            
+            if blocked {
                 continue;
             }
 

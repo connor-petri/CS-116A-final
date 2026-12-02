@@ -8,21 +8,25 @@ use crate::camera::RGBA;
 
 #[derive(Clone)]
 pub struct Material {
-    pub k_d:    Texture,
-    pub k_s:    RGBA,
-    pub k_m:    RGBA,
-    pub k_t:    RGBA,
-    pub p:      f32,
-    pub ior:    f32,
+    pub k_d:                Texture,
+    pub k_e:                Texture, // Emissive texture
+    pub k_s:                RGBA,
+    pub k_m:                RGBA,
+    pub k_t:                RGBA,
+    pub emission_strength:  f32,
+    pub p:                  f32,
+    pub ior:                f32,
 }
 
 impl Material {
-    fn new(k_d: impl Into<Texture>, k_s: RGBA, k_m: RGBA, p: f32) -> Self {
+    pub fn new(k_d: impl Into<Texture>, k_s: RGBA, k_m: RGBA, p: f32) -> Self {
         Self {
             k_d: k_d.into(),
+            k_e: Texture::Solid(RGBA::new(0.0, 0.0, 0.0, 0.0)),
             k_s,
             k_m,
             k_t: RGBA::new(0.0, 0.0, 0.0, 1.0),
+            emission_strength: 0.0,
             p,
             ior: 1.0,
         }
@@ -42,6 +46,16 @@ impl Material {
 
     pub fn mirror(k_d: impl Into<Texture>, k_m: RGBA) -> Self {
         Self::new(k_d, RGBA::new(0.9, 0.9, 0.9, 1.0), k_m, 256.0)
+    }
+
+    pub fn with_emission(mut self, k_e: impl Into<Texture>, strength: f32) -> Self {
+        self.k_e = k_e.into();
+        self.emission_strength = strength;
+        self
+    }
+
+    pub fn is_emissive(&self) -> bool {
+        self.emission_strength > 0.0
     }
 
     pub fn carbon_fiber() -> Self {
