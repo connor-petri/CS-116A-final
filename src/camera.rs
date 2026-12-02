@@ -124,14 +124,97 @@ pub struct Camera {
 // Camera ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 const MAX_DEPTH: u32 = 3;
+const STAR_FADE: f32 = 40.0;
 
-/// How far to push a secondary ray off the surface it starts from, so it does
-/// not re-hit that surface through rounding. f32 keeps about 7 digits, so the
-/// error in a hit point grows with its distance from the origin; a fixed
-/// offset that works at 50 units causes acne at a planetary 6000 km. Scales
-/// with the point's magnitude and never drops below the small-scene value.
+/// How far to push a secondary ray off the surface it starts from
 fn surface_bias(p: Vec3) -> f32 {
     (p.abs().max_element() * 1e-5).max(1e-3)
+}
+
+// Bloom ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+// Sources:
+//       https://learnopengl.com/Advanced-Lighting/Bloom
+//       https://catlikecoding.com/unity/tutorials/advanced-rendering/bloom/
+//       https://kalogirou.net/2006/05/20/how-to-do-good-bloom-for-hdr-rendering/
+//       https://en.wikipedia.org/wiki/Gaussian_blur
+//       https://en.wikipedia.org/wiki/Rec._709 - The weights 0.2126, 0.7152, 0.0722 used for luminance.
+//       https://en.wikipedia.org/wiki/Bloom_(shader_effect)
+
+/// Exposed luminance above which a pixel glares.
+const BLOOM_THRESHOLD: f32 = 3.0;
+
+const BLOOM_LAYERS: [(f32, f32); 3] = [(0.3, 1.2), (1.0, 1.5), (4.0, 2.0)];
+
+/// How much of the source colour the glare keeps
+const BLOOM_SATURATION: f32 = 0.5;
+
+/// Adds glare around very bright pixels: keeps the part of the image above
+/// threshold, gaussian blurs it at each layer's width and adds it back.
+/// The pipeline follows [1]; the bright pass is the formula from [2] with the
+/// luminance weights of [5].
+fn bloom(buf: &mut [RGBA], w: usize, h: usize, focal_px: f32, threshold: f32, layers: &[(f32, f32)]) {
+
+    let black = RGBA::new(0.0, 0.0, 0.0, 1.0);
+    let mut any = false;
+
+    let bright: Vec<RGBA> = buf.iter().map(|c| {
+        let lum = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+
+        if lum > threshold {
+            any = true;
+            let excess = lum - threshold;
+            // Blend between a grey of the same luminance and the pixel's colour.
+            let grey = RGBA::new(excess, excess, excess, 1.0);
+            grey * (1.0 - BLOOM_SATURATION) + *c * (excess / lum * BLOOM_SATURATION)
+        } else {
+            black
+        }
+    }).collect();
+
+    // Nothing bright enough in frame: skip the blurs entirely.
+    if !any {
+        return;
+    }
+
+    for &(sigma_deg, weight) in layers {
+        let sigma_px = focal_px * sigma_deg.to_radians().tan();
+        let glow = gaussian_blur(&bright, w, h, sigma_px);
+        for (px, g) in buf.iter_mut().zip(&glow) {
+            *px = *px + *g * weight;
+        }
+    }
+}
+
+/// Separable Gaussian blur: one horizontal pass, then one vertical.
+/// The kernel, the two-pass split and the 3-sigma cutoff are from [4]; [1]
+/// shows the same two-pass blur in GLSL.
+fn gaussian_blur(src: &[RGBA], w: usize, h: usize, sigma: f32) -> Vec<RGBA> {
+    let r = (3.0 * sigma).ceil() as isize;
+    let kernel: Vec<f32> = (-r..=r)
+        .map(|i| (-((i * i) as f32) / (2.0 * sigma * sigma)).exp())
+        .collect();
+    let norm: f32 = kernel.iter().sum();
+
+    let pass = |src: &[RGBA], dx: isize, dy: isize| -> Vec<RGBA> {
+        (0..w * h).into_par_iter().map(|i| {
+            let (x, y) = ((i % w) as isize, (i / w) as isize);
+            let mut acc = RGBA::new(0.0, 0.0, 0.0, 1.0);
+
+            for (k, wt) in kernel.iter().enumerate() {
+                let o = k as isize - r;
+                let (sx, sy) = (x + dx * o, y + dy * o);
+                if sx >= 0 && sx < w as isize && sy >= 0 && sy < h as isize {
+                    acc = acc + src[sy as usize * w + sx as usize] * (wt / norm);
+                }
+            }
+
+            acc
+        }).collect()
+    };
+
+    let tmp = pass(src, 1, 0);
+    pass(&tmp, 0, 1)
 }
 
 impl Camera {
@@ -244,6 +327,13 @@ impl Camera {
         for obj in &scene.objects {
             if let Some((atmo, center, r_planet)) = obj.atmosphere() {
                 let (l_in, t) = atmo.march(&ray, t_hit, center, r_planet, &scene.lights);
+                
+                // A bright sky hides the stars behind it. Only for rays that hit nothing.
+                if hit.is_none() {
+                    let sky = 0.2126 * l_in.x + 0.7152 * l_in.y + 0.0722 * l_in.z;
+                    color = color * (-STAR_FADE * sky).exp();
+                }
+
                 color = color * RGBA::new(t.x, t.y, t.z, 1.0)
                       + RGBA::new(l_in.x, l_in.y, l_in.z, 1.0);
             }
@@ -266,13 +356,20 @@ impl Camera {
         .for_each(|(y, row)| {
             for (x, px) in row.iter_mut().enumerate() {
                 let ray = self.ray_for_pixel( x as u32, y as u32);
-                let mut color = self.trace(ray, scene, MAX_DEPTH);
-                if let Some(e) = scene.exposure {
-                    color = Self::tonemap(color, e);
-                }
-                *px = color;
+                *px = self.trace(ray, scene, MAX_DEPTH);
             }
         });
+
+        // Bloom works on the raw radiance, before the tone map clamps the sun
+        // to white. The threshold is in exposed units so that stopping a
+        // camera down also stops its glare.
+        if let Some(e) = scene.exposure {
+            let w = self.view_plane.width_px as usize;
+            let h = self.view_plane.height_px as usize;
+            let focal_px = h as f32 / 2.0 / (self.view_plane.fov_rad() / 2.0).tan();
+            bloom(&mut buffer, w, h, focal_px, BLOOM_THRESHOLD / e, &BLOOM_LAYERS);
+            buffer.par_iter_mut().for_each(|px| *px = Self::tonemap(*px, e));
+        }
 
         self.view_plane.buffer = buffer;
     }

@@ -206,11 +206,13 @@ fn earth_scene() -> Scene {
         Camera::new(1920, 1080, 60.0, eye, eye + look * 1000.0, up)
     };
 
-    let mut sunrise   = day_camera(0.0, 0.0);     // sun on the horizon
+    // From 10 km up the visible horizon is 3.2 degrees below level, so the
+    // sun sits on it slightly before the geometric sunrise and after sunset.
+    let mut sunrise   = day_camera(-1.5, 0.0);    // sun just above the horizon
     let mut morning   = day_camera(45.0, 20.0);   // 9am: sun 45 deg up, in frame
     let mut noon      = day_camera(90.0, 45.0);   // sun overhead, just out of frame
     let mut afternoon = day_camera(135.0, 20.0);  // 3pm: mirror of 9am
-    let mut sunset    = day_camera(180.0, 0.0);   // sun back on the horizon
+    let mut sunset    = day_camera(181.5, 0.0);   // sun back on the horizon
 
     // The sun from a 400 km orbit, 15 degrees past the terminator on the night
     // side: from there it sits about 5 degrees above the Earth's limb. A
