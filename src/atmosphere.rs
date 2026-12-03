@@ -16,7 +16,7 @@ pub struct Atmosphere {
     pub beta_r:         Vec3,   // Rayleigh scattering coefficient
     pub beta_m:         Vec3,   // Mie scattering coefficient
     pub beta_m_ext:     Vec3,   // Mie extinction coefficient
-    pub g:              f32,    // Mie scattering asymmetry factor
+    pub g:              Vec3,   // Mie scattering asymmetry factor, per colour channel
     pub light_scale:    f32,    // Light scale factor
     pub view_samples:   u32,    // Number of view samples
     pub light_samples:  u32     // Number of light samples
@@ -32,8 +32,28 @@ impl Atmosphere {
             beta_r:         Vec3::new(5.8e-3, 13.5e-3, 33.1e-3),
             beta_m,
             beta_m_ext:     beta_m * 1.1,
-            g:              0.76,
+            g:              Vec3::splat(0.76),
             light_scale:    20.0,
+            view_samples:   16,
+            light_samples:  8,
+        }
+    }
+
+    /// Mars: a thin carbon dioxide atmosphere carrying suspended dust.
+    pub fn martian() -> Self {
+        let beta_m_ext = Vec3::splat(18e-3);
+        // Fraction of intercepted light the dust scatters instead of
+        // absorbing, for red, green and blue.
+        let albedo = Vec3::new(0.96, 0.80, 0.55);
+        Self {
+            height:         100.0,
+            h_rayleigh:     11.1,
+            h_mie:          11.1,   // dust is mixed through the whole column
+            beta_r:         Vec3::new(1.2e-4, 2.7e-4, 6.6e-4),
+            beta_m:         beta_m_ext * albedo,
+            beta_m_ext,
+            g:              Vec3::new(0.70, 0.76, 0.82),
+            light_scale:    4.5,
             view_samples:   16,
             light_samples:  8,
         }
@@ -117,7 +137,10 @@ impl Atmosphere {
                          * self.light_scale;
 
                 sum_r += a * tint * (d_r * phase_rayleigh(mu));
-                sum_m += a * tint * (d_m * phase_mie(mu, self.g));
+                let phase_m = Vec3::new(phase_mie(mu, self.g.x),
+                                        phase_mie(mu, self.g.y),
+                                        phase_mie(mu, self.g.z));
+                sum_m += a * tint * phase_m * d_m;
             }
         }
 

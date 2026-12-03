@@ -206,17 +206,12 @@ fn earth_scene() -> Scene {
         Camera::new(1920, 1080, 60.0, eye, eye + look * 1000.0, up)
     };
 
-    // From 10 km up the visible horizon is 3.2 degrees below level, so the
-    // sun sits on it slightly before the geometric sunrise and after sunset.
     let mut sunrise   = day_camera(-1.5, 0.0);    // sun just above the horizon
     let mut morning   = day_camera(45.0, 20.0);   // 9am: sun 45 deg up, in frame
     let mut noon      = day_camera(90.0, 45.0);   // sun overhead, just out of frame
     let mut afternoon = day_camera(135.0, 20.0);  // 3pm: mirror of 9am
     let mut sunset    = day_camera(181.5, 0.0);   // sun back on the horizon
 
-    // The sun from a 400 km orbit, 15 degrees past the terminator on the night
-    // side: from there it sits about 5 degrees above the Earth's limb. A
-    // narrow lens aimed straight at it makes the disc about 30 px across.
     let mut sun_cam = {
         let (sin_h, cos_h) = (-15.0f32).to_radians().sin_cos();
         let up = sunrise_point * cos_h + sun_dir * sin_h;
@@ -224,9 +219,6 @@ fn earth_scene() -> Scene {
         Camera::new(1920, 1080, 20.0, eye, sun_pos, up)
     };
 
-    // Close-up from an orbit around the sun itself, 4.7 solar radii from its
-    // centre on the Earth-facing side, so the disc fills about 70% of the
-    // frame height.
     let mut sun_orbit = Camera::new(1920,
                                     1080,
                                     35.0,
@@ -275,7 +267,78 @@ fn earth_scene() -> Scene {
     scene
 }
 
+fn mars_scene() -> Scene {
+    // Kilometres, true scale, same conventions as the Earth scene.
+    const MARS_RADIUS:  f32 = 3389.5;
+    const SUN_DISTANCE: f32 = 227_900_000.0;
+    const SUN_RADIUS:   f32 = 696_000.0;
+    // The orbit shot reuses the Earth scene's framing, which was composed at
+    // planet radius 20.
+    const SCALE: f32 = MARS_RADIUS / 20.0;
+
+    let background = Texture::image("assets/stars_milky_way_4k.png");
+    let mut scene = Scene::new(RGBA::new(0.03, 0.03, 0.04, 1.0), background);
+    scene.exposure = Some(1.0);
+
+    let sun_pos = Vec3::new(1000.0, 300.0, 1500.0).normalize() * SUN_DISTANCE;
+    scene.add_light(Light::new(sun_pos, RGBA::new(1.0, 1.0, 1.0, 1.0)));
+    scene.add(Sphere::new(
+        sun_pos,
+        SUN_RADIUS,
+        Material::matte(RGBA::new(0.0, 0.0, 0.0, 1.0))
+            .with_emission(Texture::image("assets/sun.png"), 50.0),
+        None));
+
+    let mut mars = Sphere::new(Vec3::ZERO, MARS_RADIUS,
+                               Material::matte(Texture::image("assets/mars_4k.png")),
+                               Some(Atmosphere::martian()));
+    // Axial tilt, then a spin
+    mars.transform.rotate_axis_angle(Vec3::Z, 25.2f32.to_radians());
+    mars.transform.rotate_axis_angle(Vec3::Y, 1.0);
+    scene.add(mars);
+
+    // From orbit, slightly above the equator: the Earth scene's `orbit` shot.
+    let mut orbit = Camera::new(1920,
+                                1080,
+                                35.0,
+                                Vec3::new(75.0, 18.0, -25.0) * SCALE,
+                                Vec3::ZERO,
+                                Vec3::Y);
+
+    let sun_dir = sun_pos.normalize();
+    let sunrise_point = sun_dir.cross(Vec3::Y).normalize();
+    let local_up = |hour_angle_deg: f32| -> Vec3 {
+        let (sin_h, cos_h) = hour_angle_deg.to_radians().sin_cos();
+        sunrise_point * cos_h + sun_dir * sin_h
+    };
+
+    let mut sunrise = {
+        let up = local_up(-0.4);
+        let eye = up * (MARS_RADIUS + 10.0);
+        let toward_sun = (sun_dir - up * sun_dir.dot(up)).normalize();
+        Camera::new(1920, 1080, 60.0, eye, eye + toward_sun * 1000.0, up)
+    };
+
+    let mut sun_cam = {
+        let up = local_up(-21.8);
+        let eye = up * (MARS_RADIUS + 400.0);
+        Camera::new(1920, 1080, 20.0, eye, sun_pos, up)
+    };
+
+    orbit.render(&scene);
+    orbit.save_png("./img/mars-orbit.png");
+
+    sunrise.render(&scene);
+    sunrise.save_png("./img/mars-sunrise.png");
+
+    sun_cam.render(&scene);
+    sun_cam.save_png("./img/mars-sun.png");
+
+    scene
+}
+
 fn main() {
     let _car = car_scene();
     let _earth = earth_scene();
+    let _mars = mars_scene();
 }
