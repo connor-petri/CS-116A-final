@@ -96,7 +96,7 @@ The shadow acne bug from the original sphere lighting assignment came back since
 
 ## Third-party assets
 
-`earth_daymap_4k.png`, `moon_4k.png`, `mars_4k.png`, `stars_milky_way_4k.png` | Solar System Scope, https://www.solarsystemscope.com/textures/
+`earth_daymap_4k.png`, `moon_4k.png`, `mars_4k.png`, `stars_milky_way_4k.png` and `sun.png` are from Solar System Scope, https://www.solarsystemscope.com/textures/
 
 ## Limitations
 
