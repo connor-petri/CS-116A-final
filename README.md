@@ -12,13 +12,11 @@ A single-scattering Rayleigh and Mie atmosphere added to my ray tracer.
 
 ```sh
 git clone https://github.com/connor-petri/CS-116A-final.git
-cd cs116a-final
+cd CS-116A-final
 cargo run --release
 ```
 
-The program takes no arguments. It renders all three scenes and overwrites the 17 PNGs in `img/`. It must be run from the repository root, because asset and output paths are relative. The full run takes about 24 seconds on the hardware listed under Measurement.
-
-On Linux the `minifb` dependency may need the X11 and Wayland development packages installed before it will compile.
+The program takes no arguments. It renders all three scenes and overwrites the 17 PNGs in `img/`. It must be run from the repository root, because asset and output paths are relative.
 
 ## Where the technique lives
 
