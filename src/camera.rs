@@ -126,33 +126,31 @@ pub struct Camera {
 const MAX_DEPTH: u32 = 3;
 const STAR_FADE: f32 = 40.0;
 
-/// How far to push a secondary ray off the surface it starts from
+// How far to push a secondary ray off the surface it starts from
 fn surface_bias(p: Vec3) -> f32 {
     (p.abs().max_element() * 1e-5).max(1e-3)
 }
 
 // Bloom ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+// https://learnopengl.com/Advanced-Lighting/Bloom
+// https://catlikecoding.com/unity/tutorials/advanced-rendering/bloom/
+// https://kalogirou.net/2006/05/20/how-to-do-good-bloom-for-hdr-rendering/
+// https://en.wikipedia.org/wiki/Gaussian_blur
+// https://en.wikipedia.org/wiki/Rec._709 - The weights 0.2126, 0.7152, 0.0722 used for luminance.
+// https://en.wikipedia.org/wiki/Bloom_(shader_effect)
 
-// Sources:
-//       https://learnopengl.com/Advanced-Lighting/Bloom
-//       https://catlikecoding.com/unity/tutorials/advanced-rendering/bloom/
-//       https://kalogirou.net/2006/05/20/how-to-do-good-bloom-for-hdr-rendering/
-//       https://en.wikipedia.org/wiki/Gaussian_blur
-//       https://en.wikipedia.org/wiki/Rec._709 - The weights 0.2126, 0.7152, 0.0722 used for luminance.
-//       https://en.wikipedia.org/wiki/Bloom_(shader_effect)
-
-/// Exposed luminance above which a pixel glares.
+// Exposed luminance above which a pixel glares.
 const BLOOM_THRESHOLD: f32 = 3.0;
 
 const BLOOM_LAYERS: [(f32, f32); 3] = [(0.3, 1.2), (1.0, 1.5), (4.0, 2.0)];
 
-/// How much of the source colour the glare keeps
+// How much of the source colour the glare keeps
 const BLOOM_SATURATION: f32 = 0.5;
 
-/// Adds glare around very bright pixels: keeps the part of the image above
-/// threshold, gaussian blurs it at each layer's width and adds it back.
-/// The pipeline follows [1]; the bright pass is the formula from [2] with the
-/// luminance weights of [5].
+// Adds glare around very bright pixels: keeps the part of the image above
+// threshold, gaussian blurs it at each layer's width and adds it back.
+// The pipeline follows [1]; the bright pass is the formula from [2] with the
+// luminance weights of [5].
 fn bloom(buf: &mut [RGBA], w: usize, h: usize, focal_px: f32, threshold: f32, layers: &[(f32, f32)]) {
 
     let black = RGBA::new(0.0, 0.0, 0.0, 1.0);
@@ -186,9 +184,9 @@ fn bloom(buf: &mut [RGBA], w: usize, h: usize, focal_px: f32, threshold: f32, la
     }
 }
 
-/// Separable Gaussian blur: one horizontal pass, then one vertical.
-/// The kernel, the two-pass split and the 3-sigma cutoff are from [4]; [1]
-/// shows the same two-pass blur in GLSL.
+// Separable Gaussian blur: one horizontal pass, then one vertical.
+// The kernel, the two-pass split and the 3-sigma cutoff are from [4]; [1]
+// shows the same two-pass blur in GLSL.
 fn gaussian_blur(src: &[RGBA], w: usize, h: usize, sigma: f32) -> Vec<RGBA> {
     let r = (3.0 * sigma).ceil() as isize;
     let kernel: Vec<f32> = (-r..=r)

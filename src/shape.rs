@@ -24,13 +24,13 @@ pub trait Shape {
     fn transform(&self) -> &Transform;
     fn transform_mut(&mut self) -> &mut Transform;
 
-    /// Ray / shape test in the shape's local coordinates.
+    // Ray / shape test in the shape's local coordinates.
     fn hit_local(&self, ray: &Ray, t_min: f32, t_max: f32) -> Option<Hit<'_>>;
 
     fn material(&self) -> &Material;
     fn atmosphere(&self) -> Option<(&Atmosphere, Vec3, f32)> { None }
 
-    /// Allows downcasting a `dyn Shape` back to its concrete type.
+    // Allows downcasting a `dyn Shape` back to its concrete type.
     fn as_any(&self) -> &dyn Any;
     fn as_any_mut(&mut self) -> &mut dyn Any;
 
@@ -46,15 +46,15 @@ pub trait Shape {
 
 
 // Plane ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-/// The local plane is `y = 0` with normal `+Y`. Its transform orients and
-/// places it; scale has no visible effect on an infinite plane.
+// The local plane is `y = 0` with normal `+Y`. Its transform orients and
+// places it; scale has no visible effect on an infinite plane.
 pub struct Plane {
     pub transform:  Transform,
     pub material:   Material,
 }
 
 impl Plane {
-    /// A plane through `point` facing `normal`.
+    // A plane through `point` facing `normal`.
     pub fn new(point: Vec3, normal: Vec3, material: Material) -> Self {
         let rotation = Quat::from_rotation_arc(Vec3::Y, normal.normalize());
         Self {
@@ -98,8 +98,8 @@ impl Shape for Plane {
 
 
 // Sphere ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-/// The local sphere is centered at the origin with the given radius. Its
-/// position lives in the transform; a non-uniform scale makes an ellipsoid.
+// The local sphere is centered at the origin with the given radius. Its
+// position lives in the transform; a non-uniform scale makes an ellipsoid.
 #[derive(Clone)]
 pub struct Sphere {
     pub transform:  Transform,
@@ -113,7 +113,7 @@ impl Sphere {
         Self { transform: Transform::from_position(center), radius, material, atmosphere }
     }
 
-    /// World-space center, for convenience.
+    // World-space center, for convenience.
     pub fn center(&self) -> Vec3 {
         self.transform.position()
     }

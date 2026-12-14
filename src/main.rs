@@ -27,8 +27,6 @@ fn car_scene() -> Scene {
     let blue = RGBA::new(0.0, 0.0, 0.75, 1.0);
     let background = Texture::Solid(RGBA::new(0.53, 0.80, 0.92, 1.0));
 
-    // Head-on shot: the car's nose points down -X, so sit out in front of it
-    // on the -X axis, a little above hood height, looking back at the car.
     let mut camera1 = Camera::new(1920, 
                                     1080, 
                                     45.0, 
@@ -115,12 +113,12 @@ fn car_scene() -> Scene {
 fn earth_scene() -> Scene {
     // The scene is in kilometres so the atmosphere constants apply directly.
     // It was composed at Earth radius 20; every position below is the original
-    // framing scaled by this factor, which keeps all four camera angles.
+    // framing scaled by this factor
     const SCALE: f32 = 6371.0 / 20.0;
 
     let background = Texture::image("assets/stars_milky_way_4k.png");
     // Space is dark: only a faint ambient so the night side is not pure black.
-    let mut scene = Scene::new(RGBA::new(0.03, 0.03, 0.04, 1.0), background);
+    let mut scene: Scene = Scene::new(RGBA::new(0.03, 0.03, 0.04, 1.0), background);
     scene.exposure = Some(1.0);
 
     // The sun: one white point light, far enough away that its rays are nearly parallel.
@@ -272,6 +270,7 @@ fn mars_scene() -> Scene {
     const MARS_RADIUS:  f32 = 3389.5;
     const SUN_DISTANCE: f32 = 227_900_000.0;
     const SUN_RADIUS:   f32 = 696_000.0;
+
     // The orbit shot reuses the Earth scene's framing, which was composed at
     // planet radius 20.
     const SCALE: f32 = MARS_RADIUS / 20.0;

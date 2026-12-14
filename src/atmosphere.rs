@@ -39,9 +39,10 @@ impl Atmosphere {
         }
     }
 
-    /// Mars: a thin carbon dioxide atmosphere carrying suspended dust.
+    // Mars: a thin carbon dioxide atmosphere carrying suspended dust.
     pub fn martian() -> Self {
         let beta_m_ext = Vec3::splat(18e-3);
+        
         // Fraction of intercepted light the dust scatters instead of
         // absorbing, for red, green and blue.
         let albedo = Vec3::new(0.96, 0.80, 0.55);
@@ -127,8 +128,7 @@ impl Atmosphere {
                     tau_sun_m += qm * dl;
                 }
 
-                // Attenuation over sun -> p -> camera, eq. (4) applied to the
-                // concatenated path.
+                // Attenuation over sun -> p -> camera
                 let tau = self.beta_r * (tau_cam_r + tau_sun_r)
                         + self.beta_m_ext * (tau_cam_m + tau_sun_m);
                 let a = (-tau).exp();

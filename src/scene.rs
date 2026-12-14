@@ -13,8 +13,8 @@ pub struct Scene {
     pub lights: Vec<Light>,
     pub ambient: RGBA,
     pub background: Texture,
-    /// Exposure E for the tone map `1 - exp(-E * L)`. `None` writes raw
-    /// values, which is what the non-atmospheric scenes expect.
+    // Exposure E for the tone map `1 - exp(-E * L)`. `None` writes raw
+    // values, which is what the non-atmospheric scenes expect.
     pub exposure: Option<f32>,
 }
 
@@ -35,12 +35,12 @@ impl Scene {
         self.objects.len()
     }
 
-    /// Returns a reference to the object at `index`, or `None` if out of range.
+    // Returns a reference to the object at `index`, or `None` if out of range.
     pub fn get_object(&self, index: u32) -> Option<&(dyn Shape + Sync)> {
         self.objects.get(index as usize).map(|obj| obj.as_ref())
     }
 
-    /// Returns a mutable reference to the object at `index`, or `None` if out of range.
+    // Returns a mutable reference to the object at `index`, or `None` if out of range.
     pub fn get_object_mut(&mut self, index: u32) -> Option<&mut (dyn Shape + Sync + 'static)> {
         self.objects.get_mut(index as usize).map(|obj| obj.as_mut())
     }
