@@ -11,7 +11,7 @@ A single-scattering Rayleigh and Mie atmosphere added to my ray tracer.
 ## Build and run
 
 ```sh
-git clone https://github.com/connor-petri/cs116a-final.git
+git clone https://github.com/connor-petri/CS-116A-final.git
 cd cs116a-final
 cargo run --release
 ```
@@ -25,15 +25,8 @@ On Linux the `minifb` dependency may need the X11 and Wayland development packag
 | File | Function | What it does |
 |---|---|---|
 | `src/atmosphere.rs` | `Atmosphere::march` | The single-scattering integral. Returns in-scattered light `L_in` and transmittance `T` for one ray |
-| | `densities` | Exponential density falloff with altitude for Rayleigh and Mie particles |
-| | `phase_rayleigh`, `phase_mie` | Rayleigh and Henyey-Greenstein phase functions |
-| | `sphere_roots` | Ray and sphere intersection, written to stay accurate at planetary distances |
-| | `earth_like`, `martian` | The two parameter sets |
 | `src/camera.rs` | `trace` | Composites each atmosphere over what the ray saw: `L = T * L_surface + L_in` |
 | | `bloom`, `gaussian_blur` | Bright pass and three separable Gaussian layers, run before the tone map |
-| | `tonemap` | `1 - exp(-E * L)` with exposure `E` |
-| | `surface_bias` | The scaled epsilon for secondary rays (see Known bug) |
-| | `ray_for_pixel` | Builds ray directions from the camera basis alone, so precision holds at the sun's distance |
 | `src/shape.rs` | `Shape::atmosphere` | A sphere can carry an optional atmosphere |
 | `src/material.rs` | `with_emission` | Emissive material used for the sun |
 | `src/main.rs` | `earth_scene`, `mars_scene`, `car_scene` | Scene and camera setup |
