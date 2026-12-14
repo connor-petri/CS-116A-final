@@ -72,7 +72,7 @@ The shadow acne bug from the original sphere lighting assignment came back since
 
 ## Video
 
-5-minute narrated video: **TODO: paste the Canvas link here.**
+Narrated video: [`video/final-video.mp4`](video/final-video.mp4)
 
 ## Poster
 
